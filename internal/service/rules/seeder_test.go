@@ -322,6 +322,132 @@ func TestValidateSeedFile(t *testing.T) {
 		err := ValidateSeedFile(sf)
 		assert.NoError(t, err)
 	})
+
+	t.Run("whitespace in match path fails", func(t *testing.T) {
+		for _, badMatch := range []string{"/api/v1/my path", "/api/v1/my\tpath", "/api/v1/trailing "} {
+			sf := rules.SeedFile{
+				Version:  "1",
+				Service:  "dummy",
+				Revision: "1.0",
+				Rules: []rules.SeedRule{
+					{
+						Method: "GET",
+						Match:  badMatch,
+						Tuples: []rules.SeedTuple{
+							{UserResourceType: "user", Permission: "viewer", ObjectResourceType: "domainAdmin", ObjectResourceId: "id"},
+						},
+					},
+				},
+			}
+			err := ValidateSeedFile(sf)
+			assert.ErrorContains(t, err, "whitespace is not allowed")
+		}
+	})
+
+	t.Run("scoped 2-segment resource type matching service passes", func(t *testing.T) {
+		sf := rules.SeedFile{
+			Version:  "1",
+			Service:  "support",
+			Revision: "1.0",
+			Rules: []rules.SeedRule{
+				{
+					Method: "GET",
+					Match:  "/support/api",
+					Tuples: []rules.SeedTuple{
+						{UserResourceType: "user", Permission: "can_access", ObjectResourceType: "support/feature", ObjectResourceId: "kb"},
+					},
+				},
+			},
+		}
+		assert.NoError(t, ValidateSeedFile(sf))
+	})
+
+	t.Run("scoped 3-segment multitenant resource type matching service passes", func(t *testing.T) {
+		sf := rules.SeedFile{
+			Version:  "1",
+			Service:  "support",
+			Revision: "1.0",
+			Rules: []rules.SeedRule{
+				{
+					Method: "GET",
+					Match:  "/support/api",
+					Tuples: []rules.SeedTuple{
+						{UserResourceType: "user", Permission: "can_access", ObjectResourceType: "tenantX/support/feature", ObjectResourceId: "kb"},
+					},
+				},
+			},
+		}
+		assert.NoError(t, ValidateSeedFile(sf))
+	})
+
+	t.Run("cross-service scoped resource types fail", func(t *testing.T) {
+		for _, badType := range []string{"billing/invoice", "tenantX/billing/invoice"} {
+			sf := rules.SeedFile{
+				Version:  "1",
+				Service:  "support",
+				Revision: "1.0",
+				Rules: []rules.SeedRule{
+					{
+						Method: "GET",
+						Match:  "/support/api",
+						Tuples: []rules.SeedTuple{
+							{UserResourceType: "user", Permission: "can_access", ObjectResourceType: badType, ObjectResourceId: "kb"},
+						},
+					},
+				},
+			}
+			err := ValidateSeedFile(sf)
+			assert.ErrorContains(t, err, `scoped namespace "billing" does not match service "support"`)
+		}
+	})
+
+	t.Run("malformed scoped resource types fail", func(t *testing.T) {
+		for _, badType := range []string{"/feature", "support/", "a//b", "a/b/c/d"} {
+			sf := rules.SeedFile{
+				Version:  "1",
+				Service:  "support",
+				Revision: "1.0",
+				Rules: []rules.SeedRule{
+					{
+						Method: "GET",
+						Match:  "/support/api",
+						Tuples: []rules.SeedTuple{
+							{UserResourceType: "user", Permission: "can_access", ObjectResourceType: badType, ObjectResourceId: "kb"},
+						},
+					},
+				},
+			}
+			err := ValidateSeedFile(sf)
+			assert.ErrorContains(t, err, "malformed scoped resource type")
+		}
+	})
+
+	t.Run("collects multiple validation errors in a single pass", func(t *testing.T) {
+		sf := rules.SeedFile{
+			Version:  "2",
+			Service:  "support",
+			Revision: "",
+			Rules: []rules.SeedRule{
+				{
+					Method: "BOGUS",
+					Match:  "/support/bad path",
+					Tuples: []rules.SeedTuple{
+						{UserResourceType: "user", Permission: "can_access", ObjectResourceType: "billing/invoice", ObjectResourceId: "kb"},
+					},
+				},
+			},
+		}
+		err := ValidateSeedFile(sf)
+		require.Error(t, err)
+		var ve *ValidationErrors
+		require.ErrorAs(t, err, &ve)
+		assert.GreaterOrEqual(t, len(ve.Errors), 5)
+		assert.ErrorContains(t, err, "invalid version")
+		assert.ErrorContains(t, err, "revision cannot be empty")
+		assert.ErrorContains(t, err, "invalid HTTP method")
+		assert.ErrorContains(t, err, "whitespace is not allowed")
+		assert.ErrorContains(t, err, `scoped namespace "billing" does not match service "support"`)
+	})
 }
 
 func TestSeedService(t *testing.T) {
