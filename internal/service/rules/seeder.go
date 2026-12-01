@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -120,7 +121,7 @@ func ValidateSeedFile(f rules.SeedFile) error {
 			if !strings.HasPrefix(r.Match, "/") {
 				errs = append(errs, fmt.Errorf("match path %q at rule %d must start with '/' in file %s", r.Match, idx, f.FilePath))
 			}
-			if strings.ContainsAny(r.Match, " \t") {
+			if strings.ContainsFunc(r.Match, unicode.IsSpace) {
 				errs = append(errs, fmt.Errorf("rule match %q at rule %d is invalid: whitespace is not allowed in file %s", r.Match, idx, f.FilePath))
 			}
 		}
@@ -200,16 +201,10 @@ func ValidateSeedFile(f rules.SeedFile) error {
 
 			paramName, isDynamic := classifyObjectID(t.ObjectResourceId)
 
-			// Check wildcard with no other identifiers constraint
-			if strings.Contains(r.Match, "**") && len(pathPlaceholders) == 0 {
-				if isDynamic {
-					errs = append(errs, fmt.Errorf("tuple objectResourceId %q is invalid for match %q: dynamic objectResourceId requires at least one named placeholder in the path", t.ObjectResourceId, r.Match))
-				}
-			}
-
-			// If placeholder is used, verify it exists in path
 			if isDynamic {
-				if !pathPlaceholders[paramName] {
+				if strings.Contains(r.Match, "**") && len(pathPlaceholders) == 0 {
+					errs = append(errs, fmt.Errorf("tuple objectResourceId %q is invalid for match %q: dynamic objectResourceId requires at least one named placeholder in the path", t.ObjectResourceId, r.Match))
+				} else if !pathPlaceholders[paramName] {
 					errs = append(errs, fmt.Errorf("tuple objectResourceId %q is invalid for match %q: no such capture group", t.ObjectResourceId, r.Match))
 				}
 			}
@@ -227,23 +222,32 @@ func ValidateSeedFile(f rules.SeedFile) error {
 //   - "type" (unscoped global/core type)
 //   - "<serviceSlug>/<type>" (2-segment service-scoped type)
 //   - "<tenant>/<serviceSlug>/<type>" (3-segment multitenant service-scoped type)
+func isValidResourceTypeSegment(seg string) bool {
+	if seg == "" {
+		return false
+	}
+	return !strings.ContainsFunc(seg, func(r rune) bool {
+		return unicode.IsSpace(r) || r == ':' || r == '#'
+	})
+}
+
 func validateResourceTypeScope(serviceSlug, resourceType string) error {
 	parts := strings.Split(resourceType, "/")
+	for _, part := range parts {
+		if !isValidResourceTypeSegment(part) {
+			return fmt.Errorf("malformed scoped resource type %q", resourceType)
+		}
+	}
+
 	switch len(parts) {
 	case 1:
 		return nil
 	case 2:
-		if parts[0] == "" || parts[1] == "" {
-			return fmt.Errorf("malformed scoped resource type %q", resourceType)
-		}
 		if parts[0] != serviceSlug {
 			return fmt.Errorf("scoped namespace %q does not match service %q", parts[0], serviceSlug)
 		}
 		return nil
 	case 3:
-		if parts[0] == "" || parts[1] == "" || parts[2] == "" {
-			return fmt.Errorf("malformed scoped resource type %q", resourceType)
-		}
 		if parts[1] != serviceSlug {
 			return fmt.Errorf("scoped namespace %q does not match service %q", parts[1], serviceSlug)
 		}

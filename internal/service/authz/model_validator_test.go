@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/canonical/authorization-service/authz/model"
+	modelrules "github.com/canonical/authorization-service/internal/model/rules"
 )
 
 func baseValidModelFS() fstest.MapFS {
@@ -164,4 +165,50 @@ rules:
 		err := ValidateModelAndRulesFS(fsys, nil)
 		assert.NoError(t, err)
 	})
+
+	t.Run("leading-slash 3-segment type does not falsely resolve via fallback", func(t *testing.T) {
+		fsys := baseValidModelFS()
+		authModel, _, err := CompileModularModelFromFS(fsys)
+		require.NoError(t, err)
+
+		err = CrossValidateRulesWithModel(authModel, []modelrules.SeedFile{
+			{
+				Service:  "support",
+				FilePath: "services/support/rules.yaml",
+				Rules: []modelrules.SeedRule{
+					{
+						Method: "GET",
+						Match:  "/support/api",
+						Tuples: []modelrules.SeedTuple{
+							{
+								UserResourceType:   "user",
+								Permission:         "can_access",
+								ObjectResourceType: "/support/feature",
+								ObjectResourceId:   "kb",
+							},
+						},
+					},
+				},
+			},
+		})
+		require.Error(t, err)
+		assert.ErrorContains(t, err, `objectResourceType "/support/feature" is not defined in the OpenFGA model`)
+	})
+}
+
+func TestFindOrphanFGAFiles_NilModFile(t *testing.T) {
+	orphans, err := FindOrphanFGAFiles(baseValidModelFS(), nil)
+	assert.Nil(t, orphans)
+	assert.ErrorContains(t, err, "modFile cannot be nil")
+}
+
+func TestValidateModelAndRulesFS_PreservesOrphanErrorOnInvalidYAML(t *testing.T) {
+	fsys := baseValidModelFS()
+	fsys["services/orphan/orphan.fga"] = &fstest.MapFile{Data: []byte("module orphan\n\ntype orphan/item\n")}
+	fsys["services/support/rules.yaml"] = &fstest.MapFile{Data: []byte("version: [broken yaml")}
+
+	err := ValidateModelAndRulesFS(fsys, nil)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, `orphan .fga module file "services/orphan/orphan.fga" is not listed in fga.mod`)
+	assert.ErrorContains(t, err, "failed to parse YAML")
 }

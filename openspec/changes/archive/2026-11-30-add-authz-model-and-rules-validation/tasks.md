@@ -41,4 +41,5 @@
 
 ## Implementation Notes
 
-- *(Record any deviations from the plan during implementation here.)*
+- Renamed `.github/workflows/validate-rules.yaml` to `.github/workflows/validate-authz.yaml` and ordered `go run main.go seed validate` ahead of `go run main.go authz validate` so `rules.yaml` syntax errors surface immediately even if `fga.mod` fails to compile.
+- Hardened validation per PR #133 review: nested wildcard/placeholder error checks to prevent duplicate errors, switched `match` whitespace check to `unicode.IsSpace`, rejected whitespace and OpenFGA delimiters (`:`, `#`) in resource type segments, guarded 3-segment fallback against empty/malformed tenant prefixes, preserved orphan `.fga` diagnostics on YAML load failure, and added nil-check in `FindOrphanFGAFiles`.

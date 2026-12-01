@@ -13,6 +13,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"unicode"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	openfga "github.com/openfga/go-sdk"
@@ -78,6 +79,9 @@ func compileModularModelWithManifestFromFS(fsys fs.FS) (*openfgav1.Authorization
 
 // FindOrphanFGAFiles scans core/ and services/ in fsys for *.fga files that are not listed in modFile.
 func FindOrphanFGAFiles(fsys fs.FS, modFile *transformer.ModFile) ([]string, error) {
+	if modFile == nil {
+		return nil, fmt.Errorf("modFile cannot be nil")
+	}
 	declared := make(map[string]struct{}, len(modFile.Contents.Value))
 	for _, fileProp := range modFile.Contents.Value {
 		declared[path.Clean(strings.ReplaceAll(fileProp.Value, "\\", "/"))] = struct{}{}
@@ -134,7 +138,9 @@ func CrossValidateRulesWithModel(authModel *openfgav1.AuthorizationModel, seedFi
 		if _, ok := typeRelations[resourceType]; ok {
 			return resourceType, true
 		}
-		if parts := strings.Split(resourceType, "/"); len(parts) == 3 {
+		if parts := strings.Split(resourceType, "/"); len(parts) == 3 &&
+			parts[0] != "" && parts[1] != "" && parts[2] != "" &&
+			!strings.ContainsFunc(parts[0], func(r rune) bool { return unicode.IsSpace(r) || r == ':' || r == '#' }) {
 			fallback := parts[1] + "/" + parts[2]
 			if _, ok := typeRelations[fallback]; ok {
 				return fallback, true
@@ -214,10 +220,11 @@ func ValidateModelAndRulesFS(fsys fs.FS, logger *slog.Logger) error {
 	if _, statErr := fs.Stat(fsys, "services"); statErr == nil {
 		seedFiles, err = rules.LoadSeedFilesFromFS(fsys, "services")
 		if err != nil {
-			return err
+			logger.Error("Failed to load rules.yaml files", "error", err)
+			allErrs = append(allErrs, err)
 		}
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
-		return fmt.Errorf("failed to stat services directory: %w", statErr)
+		allErrs = append(allErrs, fmt.Errorf("failed to stat services directory: %w", statErr))
 	}
 
 	for _, sf := range seedFiles {

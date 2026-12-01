@@ -9,7 +9,7 @@ Provides deterministic, offline validation for Authorization-service's modular O
 - **Key Decisions**:
   - Mirror the existing `seed` / `seed validate` / `seed --dry-run` UX by adding `authz validate` and `authz write-model --dry-run` rather than introducing a separate top-level command group.
   - Support both 2-segment (`<serviceSlug>/<type>`) and 3-segment multitenant (`<tenant>/<serviceSlug>/<type>`) scoped resource types alongside unscoped global types, falling back to `<serviceSlug>/<type>` during OpenFGA model cross-checks when a tenant prefix is present.
-  - Collect and report all validation issues across model compilation, route rules, and cross-checks rather than failing on the first error.
+  - Collect and report all validation issues across orphan `.fga` detection, route rules loading/validation, and cross-checks rather than failing on the first error (model compilation errors stop early because cross-checking requires a compiled model).
 - **Backward Compatibility**: All existing `seed validate` and `seed --dry-run` invocations remain supported and automatically inherit the stricter `rules.yaml` checks (whitespace and scoped namespace alignment). All existing embedded models and `rules.yaml` files remain valid.
 
 ## ADDED Requirements
@@ -100,8 +100,8 @@ When validating via `authz validate` or `authz write-model --dry-run`, the valid
 - **THEN** cross-validation fails with an error identifying the file, rule, tuple, object type, and unknown permission
 
 ### Requirement: CI Validation Workflow Coverage
-The repository CI workflow (`.github/workflows/validate-rules.yaml`) SHALL trigger on pull requests modifying `authz/model/fga.mod`, `authz/model/**/*.fga`, or `authz/model/services/*/rules.yaml` and run `authz validate` to enforce model, rules, and cross-check validity.
+The repository CI workflow (`.github/workflows/validate-authz.yaml`) SHALL trigger on pull requests modifying `authz/model/fga.mod`, `authz/model/**/*.fga`, or `authz/model/services/*/rules.yaml` and run `seed validate` followed by `authz validate` to enforce rules, model, and cross-check validity.
 
 #### Scenario: Pull request modifies an OpenFGA model file or rules.yaml
 - **WHEN** a pull request changes `authz/model/fga.mod`, any `authz/model/**/*.fga`, or any `authz/model/services/*/rules.yaml`
-- **THEN** the validation workflow runs `go run main.go authz validate` and fails the check if model compilation, orphan detection, rules validation, or cross-checking fails
+- **THEN** the validation workflow runs `go run main.go seed validate` followed by `go run main.go authz validate` and fails the check if rules validation, model compilation, orphan detection, or cross-checking fails
