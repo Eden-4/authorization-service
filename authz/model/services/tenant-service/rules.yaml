@@ -1,6 +1,6 @@
 version: "1"
 service: tenant-service
-revision: "2026.10.09.1"
+revision: "2026.11.30.1"
 description: |
   Route protection rules for the tenant service.
 
@@ -123,3 +123,11 @@ rules:
         object_resource_type: role
         object_resource_id: 'admin'
 
+  - method: GET
+    match: '/api/v0/me/tenants'
+    priority: 100
+    tuples:
+      - user_resource_type: user
+        permission: can_access
+        object_resource_type: service
+        object_resource_id: portal
